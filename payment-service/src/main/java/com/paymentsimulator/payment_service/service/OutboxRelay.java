@@ -15,6 +15,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import com.paymentsimulator.payment_service.tracing.OutboxTraceContext;
+import java.util.Map;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -35,6 +37,7 @@ public class OutboxRelay {
     private final OutboxEventRepository outboxEventRepository;
     private final RabbitTemplate rabbitTemplate;
     private final TransactionTemplate transactionTemplate;
+    private final OutboxTraceContext outboxTraceContext;
     private final int batchSize;
     private final long confirmTimeoutMs;
     private final int retentionDays;
@@ -44,6 +47,7 @@ public class OutboxRelay {
     public OutboxRelay(OutboxEventRepository outboxEventRepository,
                        RabbitTemplate rabbitTemplate,
                        PlatformTransactionManager transactionManager,
+                       OutboxTraceContext outboxTraceContext,
                        @Value("${outbox.relay.batch-size:50}") int batchSize,
                        @Value("${outbox.relay.confirm-timeout-ms:5000}") long confirmTimeoutMs,
                        @Value("${outbox.cleanup.retention-days:7}") int retentionDays) {
@@ -52,6 +56,7 @@ public class OutboxRelay {
         this.batchSize = batchSize;
         this.confirmTimeoutMs = confirmTimeoutMs;
         this.retentionDays = retentionDays;
+        this.outboxTraceContext = outboxTraceContext;
 
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setTimeout(60);
@@ -113,13 +118,26 @@ public class OutboxRelay {
 
     private void send(OutboxEvent event) {
         String messageId = event.getId().toString();
+        outboxTraceContext.inChildSpan(
+                event.getTraceContext(),
+                "outbox publish",
+                Map.of("outbox.event.id", messageId,
+                        "payment.id", event.getAggregateId(),
+                        "outbox.attempt", String.valueOf(event.getAttempts() + 1)),
+                () -> {
+                    publishAndAwaitConfirm(event, messageId);
+                    return null;
+                });
+    }
+
+    private void publishAndAwaitConfirm(OutboxEvent event, String messageId) {
         Message message = buildMessage(event, messageId);
 
         returnedMessageIds.remove(messageId);
 
         rabbitTemplate.invoke(operations -> {
             operations.send(RabbitMQConfig.EXCHANGE, RabbitMQConfig.ROUTING_KEY, message);
-            operations.waitForConfirmsOrDie(confirmTimeoutMs); // throws on nack or timeout
+            operations.waitForConfirmsOrDie(confirmTimeoutMs);
             return null;
         });
 

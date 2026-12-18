@@ -36,6 +36,7 @@ public class RabbitMQConfig {
         factory.setConnectionFactory(connectionFactory);
         factory.setMessageConverter(messageConverter);
         factory.setMissingQueuesFatal(false);
+        factory.setObservationEnabled(true);   // consumer continues the trace from the message headers
         return factory;
     }
 }

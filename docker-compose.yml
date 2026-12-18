@@ -37,5 +37,13 @@ services:
       timeout: 5s
       retries: 5
 
+  otel-lgtm:
+    image: grafana/otel-lgtm:latest      # pin a version for anything beyond local dev
+    container_name: payment-otel
+    ports:
+      - "3000:3000"    # Grafana UI (admin / admin)
+      - "4317:4317"    # OTLP gRPC
+      - "4318:4318"    # OTLP HTTP, which is where the services send traces
+
 volumes:
   pgdata:

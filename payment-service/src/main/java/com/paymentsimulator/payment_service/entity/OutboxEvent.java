@@ -43,4 +43,7 @@ public class OutboxEvent {
     @Column(name = "published_at")
     private LocalDateTime publishedAt;
 
+    @Column(name = "trace_context")
+    private String traceContext;
+
 }

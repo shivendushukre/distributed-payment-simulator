@@ -2,6 +2,7 @@ package com.paymentsimulator.payment_service.service;
 
 import com.paymentsimulator.payment_service.entity.OutboxEvent;
 import com.paymentsimulator.payment_service.repository.OutboxEventRepository;
+import com.paymentsimulator.payment_service.tracing.OutboxTraceContext;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.support.converter.JacksonJsonMessageConverter;
@@ -14,19 +15,20 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Service
-public class OutboxServiceImpl implements OutboxService{
+public class OutboxServiceImpl implements OutboxService {
 
     private final OutboxEventRepository outboxEventRepository;
     private final JacksonJsonMessageConverter messageConverter;
+    private final OutboxTraceContext outboxTraceContext;
 
     public OutboxServiceImpl(OutboxEventRepository outboxEventRepository,
-                                  JacksonJsonMessageConverter messageConverter) {
+                             JacksonJsonMessageConverter messageConverter,
+                             OutboxTraceContext outboxTraceContext) {
         this.outboxEventRepository = outboxEventRepository;
         this.messageConverter = messageConverter;
+        this.outboxTraceContext = outboxTraceContext;
     }
 
-    // MANDATORY: fails fast if called outside a transaction, which would reintroduce
-    // the dual-write problem.
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(String aggregateId, String eventType, Object payload) {
         Message message = messageConverter.toMessage(payload, new MessageProperties());
@@ -40,6 +42,7 @@ public class OutboxServiceImpl implements OutboxService{
         event.setAttempts(0);
         event.setCreatedAt(now);
         event.setNextAttemptAt(now);
+        event.setTraceContext(outboxTraceContext.capture());   // the HTTP request's trace
 
         outboxEventRepository.save(event);
     }

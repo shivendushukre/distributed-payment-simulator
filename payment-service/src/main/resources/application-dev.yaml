@@ -30,3 +30,8 @@ spring:
 
 server:
   port: 8083
+
+management:
+  tracing:
+    sampling:
+      probability: 1.0
